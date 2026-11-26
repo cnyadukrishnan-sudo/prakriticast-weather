@@ -1,0 +1,60 @@
+name: Build PrakritiCast Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Capacitor & Generate Android Project
+        run: |
+          node scripts/sync-mobile-core.mjs
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          npx cap add android
+          node -e '
+            const fs = require("fs");
+            const p = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(p, "utf8");
+            for (const perm of [
+              "<uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\" />",
+              "<uses-permission android:name=\"android.permission.ACCESS_COARSE_LOCATION\" />"
+            ]) {
+              if (!xml.includes(perm)) xml = xml.replace("<application", perm + "\n    <application");
+            }
+            fs.writeFileSync(p, xml);
+          '
+          npx cap sync android
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          mkdir -p ../downloads
+          cp app/build/outputs/apk/debug/app-debug.apk ../downloads/PrakritiCast.apk
+
+      - name: Upload PrakritiCast.apk Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrakritiCast-Android-APK
+          path: downloads/PrakritiCast.apk
